@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>سایت امیرعلی</title>
+    <link rel="stylesheet" href="style2.css">
+</head>
+
+<body>
+
+    <nav>
+        <a href="#home">خانه</a>
+        <a href="#about">درباره من</a>
+        <a href="#game"> بازی عدد</a>
+        <a href="#contact">تماس با من</a>
+        <a href="chess_3.html">شطرنج</a>
+        <a harf="fruit_ninja.html">بازی</a>
+    </nav>
+
+    <section id="home" class="section">
+        <div class="card">
+            <h1>سلام! 👋</h1>
+            <p id="welcomeMsg"></p>
+            <p>به سایت من خوش آمدید.</p>
+            <p>من امیرعلی هستم و در حال یادگیری طراحی سایت هستم.</p>
+        </div>
+    </section>
+
+    <section id="about" class="section">
+        <div class="card">
+            <h2>درباره من 👨‍💻</h2>
+
+            <p>من امیرعلی عارف‌نژاد هستم.</p>
+
+            <h2>خوراکی‌های محبوب من 🍦</h2>
+
+            <p>🥇 کرانچی</p>
+            <p>🥈 بستنی</p>
+            <p>🥉 چیپس</p>
+
+            <img src="amir-anime.png" alt="تصویر انیمه‌ای امیرعلی">
+        </div>
+    </section>
+
+    <section id="game" class="section">
+        <div class="card">
+            <h2>🎮 بازی حدس عدد</h2>
+            <p>یه عدد بین ۱ تا ۱۰۰ تو ذهنم دارم، حدس بزن!</p>
+
+            <input type="number" id="guessInput" placeholder="حدست رو بنویس">
+            <button onclick="checkGuess()">حدس بزن</button>
+
+            <p id="result"></p>
+            <p id="attempts"></p>
+        </div>
+    </section>
+
+    <section id="contact" class="section">
+        <div class="card">
+            <h2>تماس با من 📩</h2>
+
+            <form id="contactForm">
+                <input type="text" name="name" placeholder="نام شما" required>
+                <textarea name="message" placeholder="پیام شما" required></textarea>
+                <button type="submit" id="submitBtn">ارسال پیام</button>
+            </form>
+
+            <p class="note" id="formNote">پیام مستقیم برای من ایمیل می‌شه.</p>
+        </div>
+    </section>
+
+    <footer>
+        <p>©️ 2026 سایت امیرعلی</p>
+        <footer>
+    <img src="https://visitor-badge.laobi.icu/badge?page_id=amirali418.about-me" alt="تعداد بازدید">
+</footer>
+    </footer>
+
+    <script src="script2.js"></script>
+</body>
+</html>

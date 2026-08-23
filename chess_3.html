@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>شطرنج - سایت امیرعلی</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #1a1a2e;
+    font-family: Tahoma, sans-serif;
+    color: white;
+    padding: 20px;
+  }
+  h1 { margin-bottom: 10px; }
+  #status {
+    font-size: 1.2em;
+    margin-bottom: 15px;
+    min-height: 28px;
+    font-weight: bold;
+  }
+  #board {
+    display: grid;
+    grid-template-columns: repeat(8, 60px);
+    grid-template-rows: repeat(8, 60px);
+    border: 4px solid #4a4a68;
+    box-shadow: 0 0 20px rgba(0,0,0,0.5);
+  }
+  .square {
+    width: 60px;
+    height: 60px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 40px;
+    cursor: pointer;
+    position: relative;
+    user-select: none;
+  }
+  .light { background: var(--light-color, #eeeed2); }
+  .dark { background: var(--dark-color, #769656); }
+  .selected { outline: 4px solid #ffcc00; outline-offset: -4px; }
+  .legal-move::after {
+    content: "";
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: rgba(0,0,0,0.35);
+  }
+  .legal-capture { outline: 4px solid rgba(220,20,60,0.8); outline-offset: -4px; }
+  .in-check { outline: 4px solid #ff2d2d; outline-offset: -4px; }
+  .hint-from { outline: 4px solid #2dd4bf; outline-offset: -4px; }
+  .hint-to { outline: 4px solid #2dd4bf; outline-offset: -4px; box-shadow: inset 0 0 0 3px #2dd4bf; }
+  .white-piece { color: #ffffff; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+  .black-piece { color: #111111; text-shadow: 0 0 2px #fff; }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    justify-content: center;
+    margin-bottom: 15px;
+  }
+  select, button {
+    padding: 10px 16px;
+    font-size: 0.95em;
+    border: none;
+    border-radius: 8px;
+    background: #6c63ff;
+    color: white;
+    cursor: pointer;
+    font-family: Tahoma, sans-serif;
+  }
+  select { background: #33335c; }
+  button:hover { background: #5a52e0; }
+  a { color: #9cd3ff; margin-top: 15px; display: inline-block; }
+  .modal-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.7);
+    align-items: center;
+    justify-content: center;
+    z-index: 10;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal {
+    background: #2a2a44;
+    padding: 25px;
+    border-radius: 12px;
+    max-width: 400px;
+    line-height: 1.9;
+    text-align: right;
+  }
+  .modal h2 { margin-top: 0; }
+  .modal button { margin-top: 15px; width: 100%; }
+</style>
+</head>
+<body>
+
+<h1>♟️ شطرنج در برابر ربات</h1>
+<div id="status">نوبت سفید (تو)</div>
+
+<div class="controls">
+  <select id="colorSelect" onchange="onColorChange()">
+    <option value="w">بازی با سفید</option>
+    <option value="b">بازی با سیاه</option>
+  </select>
+  <select id="themeSelect" onchange="onThemeChange()">
+    <option value="classic">تم کلاسیک 🟢</option>
+    <option value="blue">تم آبی 🔵</option>
+    <option value="wood">تم چوبی 🟤</option>
+    <option value="purple">تم بنفش 🟣</option>
+  </select>
+  <button onclick="undoMove()">↩️ برگشت به حرکت قبل</button>
+  <button onclick="resetGame()">شروع دوباره</button>
+  <button onclick="giveHint()">💡 راهنمایی</button>
+</div>
+
+<div id="board"></div>
+<a href="index.html">بازگشت به سایت</a>
+
+<script>
+const boardEl = document.getElementById('board');
+const statusEl = document.getElementById('status');
+
+const PIECES = {
+  wK: '♔', wQ: '♕', wR: '♖', wB: '♗', wN: '♘', wP: '♙',
+  bK: '♚', bQ: '♛', bR: '♜', bB: '♝', bN: '♞', bP: '♟'
+};
+
+const THEMES = {
+  classic: { light: '#eeeed2', dark: '#769656' },
+  blue:    { light: '#dee9f2', dark: '#4a76a8' },
+  wood:    { light: '#e8c99b', dark: '#8b5a2b' },
+  purple:  { light: '#e6dcf5', dark: '#7b4fa3' }
+};
+
+let board, turn, selected, legalMovesForSelected, gameOver, playerColor, history, hint, epTarget, castlingRights;
+
+function applyTheme(name) {
+  const t = THEMES[name] || THEMES.classic;
+  document.documentElement.style.setProperty('--light-color', t.light);
+  document.documentElement.style.setProperty('--dark-color', t.dark);
+}
+
+function onThemeChange() {
+  applyTheme(document.getElementById('themeSelect').value);
+}
+
+function onColorChange() {
+  playerColor = document.getElementById('colorSelect').value;
+  resetGame();
+}
+
+function openHelp() { document.getElementById('helpOverlay').classList.add('open'); }
+function closeHelp() { document.getElementById('helpOverlay').classList.remove('open'); }
+
+function initBoard() {
+  const back = ['R','N','B','Q','K','B','N','R'];
+  board = new Array(8).fill(null).map(() => new Array(8).fill(null));
+  for (let c = 0; c < 8; c++) {
+    board[0][c] = 'b' + back[c];
+    board[1][c] = 'bP';
+    board[6][c] = 'wP';
+    board[7][c] = 'w' + back[c];
+  }
+  turn = 'w';
+  selected = null;
+  legalMovesForSelected = [];
+  gameOver = false;
+  history = [];
+  hint = null;
+  epTarget = null;
+  castlingRights = { w: { k: true, q: true }, b: { k: true, q: true } };
+}
+
+function pieceColor(p) { return p ? p[0] : null; }
+function pieceType(p) { return p ? p[1] : null; }
+
+function inBounds(r, c) { return r >= 0 && r < 8 && c >= 0 && c < 8; }
+
+function cloneBoard(b) { return b.map(row => row.slice()); }
+
+// Generates pseudo-legal moves (doesn't check for leaving own king in check)
+function pseudoMoves(b, r, c) {
+  const p = b[r][c];
+  if (!p) return [];
+  const color = pieceColor(p);
+  const type = pieceType(p);
+  const enemy = color === 'w' ? 'b' : 'w';
+  const moves = [];
+
+  function addSlide(dirs) {
+    for (const [dr, dc] of dirs) {
+      let nr = r + dr, nc = c + dc;
+      while (inBounds(nr, nc)) {
+        if (!b[nr][nc]) {
+          moves.push([nr, nc]);
+        } else {
+          if (pieceColor(b[nr][nc]) === enemy) moves.push([nr, nc]);
+          break;
+        }
+        nr += dr; nc += dc;
+      }
+    }
+  }
+
+  if (type === 'P') {
+    const dir = color === 'w' ? -1 : 1;
+    const startRow = color === 'w' ? 6 : 1;
+    if (inBounds(r + dir, c) && !b[r + dir][c]) {
+      moves.push([r + dir, c]);
+      if (r === startRow && !b[r + 2 * dir][c]) moves.push([r + 2 * dir, c]);
+    }
+    for (const dc of [-1, 1]) {
+      const nr = r + dir, nc = c + dc;
+      if (inBounds(nr, nc) && b[nr][nc] && pieceColor(b[nr][nc]) === enemy) {
+        moves.push([nr, nc]);
+      }
+    }
+  } else if (type === 'N') {
+    const deltas = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+    for (const [dr, dc] of deltas) {
+      const nr = r + dr, nc = c + dc;
+      if (inBounds(nr, nc) && pieceColor(b[nr][nc]) !== color) moves.push([nr, nc]);
+    }
+  } else if (type === 'B') {
+    addSlide([[-1,-1],[-1,1],[1,-1],[1,1]]);
+  } else if (type === 'R') {
+    addSlide([[-1,0],[1,0],[0,-1],[0,1]]);
+  } else if (type === 'Q') {
+    addSlide([[-1,-1],[-1,1],[1,-1],[1,1],[-1,0],[1,0],[0,-1],[0,1]]);
+  } else if (type === 'K') {
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        if (dr === 0 && dc === 0) continue;
+        const nr = r + dr, nc = c + dc;
+        if (inBounds(nr, nc) && pieceColor(b[nr][nc]) !== color) moves.push([nr, nc]);
+      }
+    }
+  }
+  return moves;
+}
+
+// Can `color` legally castle on `side` ('k' = kingside, 'q' = queenside)?
+function canCastle(b, color, side) {
+  if (!castlingRights[color][side]) return false;
+  const row = color === 'w' ? 7 : 0;
+  if (b[row][4] !== color + 'K') return false;
+  const rookCol = side === 'k' ? 7 : 0;
+  if (b[row][rookCol] !== color + 'R') return false;
+
+  const between = side === 'k' ? [5, 6] : [1, 2, 3];
+  for (const cc of between) {
+    if (b[row][cc]) return false; // squares between king and rook must be empty
+  }
+
+  const enemy = color === 'w' ? 'b' : 'w';
+  const kingPath = side === 'k' ? [4, 5, 6] : [4, 3, 2];
+  for (const cc of kingPath) {
+    if (isSquareAttacked(b, row, cc, enemy)) return false; // can't castle out of, through, or into check
+  }
+  return true;
+}
+
+// Full legal-ish move list for one piece, including special moves.
+// Returns move objects: { from, to, flag } where flag is 'normal', 'ep', 'castle-k', or 'castle-q'.
+function generateMoves(b, r, c) {
+  const p = b[r][c];
+  if (!p) return [];
+  const color = pieceColor(p);
+  const type = pieceType(p);
+  const moves = pseudoMoves(b, r, c).map(([nr, nc]) => ({ from: [r, c], to: [nr, nc], flag: 'normal' }));
+
+  if (type === 'P' && epTarget) {
+    const dir = color === 'w' ? -1 : 1;
+    const [er, ec] = epTarget;
+    if (er === r + dir && Math.abs(ec - c) === 1) {
+      moves.push({ from: [r, c], to: [er, ec], flag: 'ep' });
+    }
+  }
+
+  if (type === 'K') {
+    const row = color === 'w' ? 7 : 0;
+    if (r === row && c === 4) {
+      if (canCastle(b, color, 'k')) moves.push({ from: [r, c], to: [row, 6], flag: 'castle-k' });
+      if (canCastle(b, color, 'q')) moves.push({ from: [r, c], to: [row, 2], flag: 'castle-q' });
+    }
+  }
+
+  return moves;
+}
+
+// Returns a NEW board with `move` applied (rook shifted for castling,
+// captured pawn removed for en passant, auto-queen promotion handled).
+function applyMoveToBoard(b, move) {
+  const nb = cloneBoard(b);
+  const [fr, fc] = move.from;
+  const [tr, tc] = move.to;
+  const piece = nb[fr][fc];
+
+  nb[tr][tc] = piece;
+  nb[fr][fc] = null;
+
+  if (move.flag === 'ep') {
+    nb[fr][tc] = null;
+  } else if (move.flag === 'castle-k') {
+    nb[fr][7] = null;
+    nb[fr][5] = pieceColor(piece) + 'R';
+  } else if (move.flag === 'castle-q') {
+    nb[fr][0] = null;
+    nb[fr][3] = pieceColor(piece) + 'R';
+  }
+
+  if (piece && pieceType(piece) === 'P' && (tr === 0 || tr === 7)) {
+    nb[tr][tc] = pieceColor(piece) + 'Q';
+  }
+
+  return nb;
+}
+
+function findKing(b, color) {
+  for (let r = 0; r < 8; r++)
+    for (let c = 0; c < 8; c++)
+      if (b[r][c] === color + 'K') return [r, c];
+  return null;
+}
+
+function isSquareAttacked(b, r, c, byColor) {
+  for (let rr = 0; rr < 8; rr++) {
+    for (let cc = 0; cc < 8; cc++) {
+      const p = b[rr][cc];
+      if (p && pieceColor(p) === byColor) {
+        const moves = pseudoMoves(b, rr, cc);
+        if (moves.some(([mr, mc]) => mr === r && mc === c)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isInCheck(b, color) {
+  const king = findKing(b, color);
+  if (!king) return false;
+  const enemy = color === 'w' ? 'b' : 'w';
+  return isSquareAttacked(b, king[0], king[1], enemy);
+}
+
+// Full move objects ({from, to, flag}) for one square, with check-safety already applied.
+function legalMovesFull(b, r, c) {
+  const p = b[r][c];
+  if (!p) return [];
+  const color = pieceColor(p);
+  const candidates = generateMoves(b, r, c);
+  return candidates.filter(mv => !isInCheck(applyMoveToBoard(b, mv), color));
+}
+
+function allLegalMoves(b, color) {
+  const all = [];
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      if (b[r][c] && pieceColor(b[r][c]) === color) {
+        all.push(...legalMovesFull(b, r, c));
+      }
+    }
+  }
+  return all;
+}
+
+function render() {
+  boardEl.innerHTML = '';
+  const kingInCheckColor = isInCheck(board, turn) ? turn : null;
+  const kingPos = kingInCheckColor ? findKing(board, kingInCheckColor) : null;
+  const flip = playerColor === 'b';
+
+  for (let i = 0; i < 8; i++) {
+    for (let j = 0; j < 8; j++) {
+      const r = flip ? 7 - i : i;
+      const c = flip ? 7 - j : j;
+      const sq = document.createElement('div');
+      sq.className = 'square ' + ((r + c) % 2 === 0 ? 'light' : 'dark');
+      const p = board[r][c];
+      if (p) {
+        sq.textContent = PIECES[p];
+        sq.classList.add(pieceColor(p) === 'w' ? 'white-piece' : 'black-piece');
+      }
+      if (selected && selected[0] === r && selected[1] === c) {
+        sq.classList.add('selected');
+      }
+      const mv = legalMovesForSelected.find(m => m.to[0] === r && m.to[1] === c);
+      if (mv) {
+        sq.classList.add((board[r][c] || mv.flag === 'ep') ? 'legal-capture' : 'legal-move');
+      }
+      if (kingPos && kingPos[0] === r && kingPos[1] === c) {
+        sq.classList.add('in-check');
+      }
+      if (hint && hint.from[0] === r && hint.from[1] === c) {
+        sq.classList.add('hint-from');
+      }
+      if (hint && hint.to[0] === r && hint.to[1] === c) {
+        sq.classList.add('hint-to');
+      }
+      sq.addEventListener('click', () => onSquareClick(r, c));
+      boardEl.appendChild(sq);
+    }
+  }
+}
+
+function onSquareClick(r, c) {
+  if (gameOver || turn !== playerColor) return;
+  hint = null;
+  const p = board[r][c];
+
+  if (selected) {
+    const mv = legalMovesForSelected.find(m => m.to[0] === r && m.to[1] === c);
+    if (mv) {
+      executeMove(mv);
+      selected = null;
+      legalMovesForSelected = [];
+      render();
+      return;
+    }
+  }
+
+  if (p && pieceColor(p) === turn) {
+    selected = [r, c];
+    legalMovesForSelected = legalMovesFull(board, r, c);
+  } else {
+    selected = null;
+    legalMovesForSelected = [];
+  }
+  render();
+}
+
+const PIECE_VALUE = { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 1000 };
+
+// Single source of truth for actually playing a move on the real board,
+// used by both the player's clicks and the bot, so no path can disagree
+// on castling rights, en passant, or promotion.
+function executeMove(move) {
+  history.push({
+    board: cloneBoard(board),
+    turn, gameOver,
+    epTarget,
+    castlingRights: JSON.parse(JSON.stringify(castlingRights))
+  });
+
+  const [fr, fc] = move.from;
+  const [tr, tc] = move.to;
+  const piece = board[fr][fc];
+  const color = pieceColor(piece);
+  const type = pieceType(piece);
+
+  board[tr][tc] = piece;
+  board[fr][fc] = null;
+
+  if (move.flag === 'ep') {
+    board[fr][tc] = null; // remove the pawn that gets captured en passant
+  } else if (move.flag === 'castle-k') {
+    board[fr][7] = null;
+    board[fr][5] = color + 'R';
+  } else if (move.flag === 'castle-q') {
+    board[fr][0] = null;
+    board[fr][3] = color + 'R';
+  }
+
+  // Pawn promotion (auto-queen)
+  if (type === 'P' && (tr === 0 || tr === 7)) {
+    board[tr][tc] = color + 'Q';
+  }
+
+  // Moving the king or a rook off its home square forfeits castling rights.
+  if (type === 'K') {
+    castlingRights[color].k = false;
+    castlingRights[color].q = false;
+  }
+  if (type === 'R') {
+    const homeRow = color === 'w' ? 7 : 0;
+    if (fr === homeRow && fc === 0) castlingRights[color].q = false;
+    if (fr === homeRow && fc === 7) castlingRights[color].k = false;
+  }
+  // Capturing an enemy rook on its home square also forfeits that side's rights.
+  const enemyColor = color === 'w' ? 'b' : 'w';
+  const enemyHomeRow = enemyColor === 'w' ? 7 : 0;
+  if (tr === enemyHomeRow && tc === 0) castlingRights[enemyColor].q = false;
+  if (tr === enemyHomeRow && tc === 7) castlingRights[enemyColor].k = false;
+
+  // A two-square pawn push opens an en passant capture next move only.
+  epTarget = (type === 'P' && Math.abs(tr - fr) === 2) ? [(tr + fr) / 2, tc] : null;
+
+  turn = turn === 'w' ? 'b' : 'w';
+  updateStatus();
+
+  const botColor = playerColor === 'w' ? 'b' : 'w';
+  if (!gameOver && turn === botColor) {
+    setTimeout(botMove, 500);
+  }
+}
+
+function undoMove() {
+  if (history.length === 0) return;
+  let entry = null;
+  while (history.length > 0) {
+    entry = history.pop();
+    if (entry.turn === playerColor) break;
+  }
+  if (entry) {
+    board = entry.board;
+    turn = entry.turn;
+    gameOver = entry.gameOver;
+    epTarget = entry.epTarget;
+    castlingRights = entry.castlingRights;
+    selected = null;
+    legalMovesForSelected = [];
+    updateStatus();
+    render();
+  }
+}
+
+// Evaluates a board position from the bot's perspective (higher = better for bot)
+function evaluateBoard(b, botColor) {
+  let score = 0;
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const p = b[r][c];
+      if (!p) continue;
+      const val = PIECE_VALUE[pieceType(p)];
+      score += pieceColor(p) === botColor ? val : -val;
+    }
+  }
+  return score;
+}
+
+// Simple lookahead: for each bot move, assume opponent replies with its best capture
+function botMove() {
+  if (gameOver) return;
+  const botColor = playerColor === 'w' ? 'b' : 'w';
+  const opponentColor = playerColor;
+  const moves = allLegalMoves(board, botColor);
+  if (moves.length === 0) return;
+
+  let bestScore = -Infinity;
+  let bestMoves = [];
+
+  for (const mv of moves) {
+    const testBoard = applyMoveToBoard(board, mv);
+    let score = evaluateBoard(testBoard, botColor);
+
+    const opponentReplies = allLegalMoves(testBoard, opponentColor);
+    let worstForBot = 0;
+    for (const reply of opponentReplies) {
+      const replyBoard = applyMoveToBoard(testBoard, reply);
+      const replyScore = evaluateBoard(replyBoard, botColor);
+      if (replyScore < worstForBot || worstForBot === 0) worstForBot = replyScore;
+    }
+    score += worstForBot * 0.5;
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestMoves = [mv];
+    } else if (score === bestScore) {
+      bestMoves.push(mv);
+    }
+  }
+
+  const chosen = bestMoves[Math.floor(Math.random() * bestMoves.length)];
+  executeMove(chosen);
+  render();
+}
+
+function giveHint() {
+  if (gameOver || turn !== playerColor) return;
+  const moves = allLegalMoves(board, playerColor);
+  if (moves.length === 0) return;
+
+  const opponentColor = playerColor === 'w' ? 'b' : 'w';
+  let bestScore = -Infinity;
+  let bestMoves = [];
+
+  for (const mv of moves) {
+    const testBoard = applyMoveToBoard(board, mv);
+    let score = evaluateBoard(testBoard, playerColor);
+
+    const opponentReplies = allLegalMoves(testBoard, opponentColor);
+    let worstForPlayer = 0;
+    for (const reply of opponentReplies) {
+      const replyBoard = applyMoveToBoard(testBoard, reply);
+      const replyScore = evaluateBoard(replyBoard, playerColor);
+      if (replyScore < worstForPlayer || worstForPlayer === 0) worstForPlayer = replyScore;
+    }
+    score += worstForPlayer * 0.5;
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestMoves = [mv];
+    } else if (score === bestScore) {
+      bestMoves.push(mv);
+    }
+  }
+
+  hint = bestMoves[Math.floor(Math.random() * bestMoves.length)];
+  render();
+}
+
+function updateStatus() {
+  const moves = allLegalMoves(board, turn);
+  const inCheck = isInCheck(board, turn);
+  const isPlayerTurn = turn === playerColor;
+  const turnFa = isPlayerTurn ? 'تو' : 'ربات 🤖';
+
+  if (moves.length === 0) {
+    gameOver = true;
+    if (inCheck) {
+      const winner = isPlayerTurn ? 'ربات 🤖' : 'تو 🎉';
+      statusEl.textContent = '♛ کیش و مات! ' + winner + ' برد';
+    } else {
+      statusEl.textContent = 'پات! بازی مساوی شد 🤝';
+    }
+  } else if (inCheck) {
+    statusEl.textContent = '⚠️ کیش! نوبت ' + turnFa;
+  } else if (!isPlayerTurn) {
+    statusEl.textContent = 'ربات داره فکر می‌کنه... 🤖';
+  } else {
+    statusEl.textContent = 'نوبت ' + turnFa;
+  }
+}
+
+function resetGame() {
+  initBoard();
+  updateStatus();
+  render();
+  if (turn !== playerColor) {
+    setTimeout(botMove, 500);
+  }
+}
+
+playerColor = 'w';
+applyTheme('classic');
+resetGame();
+</script>
+</body>
+</html>
